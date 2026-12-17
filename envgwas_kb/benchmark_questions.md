@@ -12,7 +12,7 @@
 > Reference answer: A Manhattan plot displays association statistics across genomic positions, typically showing chromosome position on the x-axis and negative log-transformed p-values on the y-axis.
 * Q5. What does a genomic inflation factor indicate?
 > Reference answer: It measures the extent of test statistic inflation caused by confounding factors such as population structure or relatedness.
-Data Interpretation Questions (10–15)
+#### Data Interpretation Questions (10–15)
 * Q6. A SNP has a p-value of 1×10⁻⁸. Is it genome-wide significant under a threshold of 5×10⁻⁸?
 > Reference answer: Yes. Since 1×10⁻⁸ is smaller than 5×10⁻⁸, the SNP exceeds the significance threshold.
 * Q7. In a Manhattan plot, chromosome 5 contains multiple adjacent significant SNPs. What may explain this pattern?
