@@ -34,7 +34,7 @@ options(shiny.maxRequestSize = 50 * 1024^2)
 embed_model <- "nomic-embed-text"
 chat_model  <- "llama3"
 
-# needs to be changed accordingly
+# needs to be changed accordingly: ("/Users/username/EnvGWAS_AI_Assistant/")
 kb_folder      <- "Desktop/EnvGWAS_AI_Assistant_2026/EnvGWAS_AI_Assistant_Github/envgwas_kb"
 embedding_file <- "Desktop/EnvGWAS_AI_Assistant_2026/EnvGWAS_AI_Assistant_Github/embeddings.rds"
 
