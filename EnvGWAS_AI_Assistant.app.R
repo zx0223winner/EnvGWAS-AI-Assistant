@@ -28,8 +28,9 @@ ollama_embed_url <- "http://localhost:11434/api/embed"
 ollama_chat_url  <- "http://localhost:11434/api/chat"
 
 # upload filemaximum size 50 Mb
-options(shiny.maxRequestSize = 50 * 1024^2) 
-# 1 GB: options(shiny.maxRequestSize = 1000 * 1024^2)
+# options(shiny.maxRequestSize = 50 * 1024^2) 
+# 1 GB: 
+options(shiny.maxRequestSize = 1000 * 1024^2)
 
 embed_model <- "nomic-embed-text"
 chat_model  <- "llama3"
@@ -575,28 +576,35 @@ library(gridExtra)
 
 df <- plot_df_data()
 
+# Clean p-values to prevent NA or -log10(0) = Inf issues
+df_clean <- df %>%
+  filter(!is.na({cols$p})) %>%
+  mutate(p_clean = pmax({cols$p}, .Machine$double.xmin))
+
 # --- Build cumulative BP for Manhattan ---
-df_manhattan <- df %>%
+df_manhattan <- df_clean %>%
   group_by({cols$chr}) %>%
-  summarise(chr_len = max({cols$pos}, na.rm = TRUE)) %>%
+  summarise(chr_len = max({cols$pos}, na.rm = TRUE), .groups = 'drop') %>%
   mutate(tot = cumsum(chr_len) - chr_len) %>%
   select(-chr_len) %>%
-  left_join(df, ., by = '{cols$chr}') %>%
+  left_join(df_clean, ., by = '{cols$chr}') %>%
   arrange({cols$chr}, {cols$pos}) %>%
   mutate(BPcum = {cols$pos} + tot)
 
 axis_df <- df_manhattan %>%
   group_by({cols$chr}) %>%
-  summarise(center = (min(BPcum) + max(BPcum)) / 2)
+  summarise(center = (min(BPcum) + max(BPcum)) / 2, .groups = 'drop')
 
-# --- Color palette ---
-n_chr <- length(unique(df_manhattan${cols$chr}))
-manhattan_colors <- rep(c('#4C72B0','#55A868'), length.out = n_chr)
+# --- Color palette (named vector to avoid duplicate scale_color_manual) ---
+chr_levels <- as.character(unique(df_manhattan${cols$chr}))
+manhattan_colors <- setNames(
+  rep(c('#4C72B0', '#55A868'), length.out = length(chr_levels)),
+  chr_levels
+)
 
 # --- Manhattan Plot ---
-p1 <- ggplot(df_manhattan, aes(x = BPcum, y = -log10({cols$p}))) +
+p1 <- ggplot(df_manhattan, aes(x = BPcum, y = -log10(p_clean))) +
   geom_point(aes(color = as.factor({cols$chr})), alpha = 0.75, size = 1.1) +
-  scale_color_manual(values = manhattan_colors, name = 'Chromosome') +
   scale_x_continuous(
     breaks = axis_df$center,
     labels = axis_df${cols$chr},
@@ -604,11 +612,11 @@ p1 <- ggplot(df_manhattan, aes(x = BPcum, y = -log10({cols$p}))) +
   ) +
   geom_hline(
     aes(yintercept = -log10(5e-8), color = 'Genome-wide sig (5e-8)'),
-    linetype = 'dashed', size = 0.7
+    linetype = 'dashed', linewidth = 0.7
   ) +
   geom_hline(
     aes(yintercept = -log10(1e-5), color = 'Suggestive sig (1e-5)'),
-    linetype = 'dashed', size = 0.7
+    linetype = 'dashed', linewidth = 0.7
   ) +
   scale_color_manual(
     values = c(
@@ -616,60 +624,78 @@ p1 <- ggplot(df_manhattan, aes(x = BPcum, y = -log10({cols$p}))) +
       'Genome-wide sig (5e-8)' = 'red',
       'Suggestive sig (1e-5)' = 'blue'
     ),
-    breaks = c('Genome-wide sig (5e-8)', 'Suggestive sig (1e-5)')
+    breaks = c('Genome-wide sig (5e-8)', 'Suggestive sig (1e-5)'),
+    name = 'Legend'
   ) +
   labs(
     x = 'Chromosome',
     y = expression(-log[10](italic(P))),
-    title = 'Manhattan Plot',
-    color = 'Legend'
+    title = 'Manhattan Plot'
   ) +
   theme_minimal(base_size = 13) +
   theme(
     legend.position = 'right',
     panel.grid.major = element_blank(),
     panel.grid.minor = element_blank(),
-    axis.line = element_line(color = 'black', size = 0.8),
+    axis.line = element_line(color = 'black', linewidth = 0.8),
     axis.text.x = element_text(angle = 60, hjust = 1),
     plot.margin = margin(12, 12, 12, 12)
   )
 
-# --- QQ Plot with confidence band ---
-df_qq <- df %>%
-  arrange({cols$p}) %>%
+# --- Genomic Inflation Factor (lambda_GC) ---
+chisq <- qchisq(1 - df_clean$p_clean, df = 1)
+lambda_gc <- median(chisq, na.rm = TRUE) / qchisq(0.5, df = 1)
+
+# --- QQ Plot with 95% confidence band & lambda_GC ---
+df_qq <- df_clean %>%
+  arrange(p_clean) %>%
   mutate(
-    observed = -log10({cols$p}),
+    observed = -log10(p_clean),
     expected = -log10(ppoints(n())),
-    clower = -log10(qbeta(0.025, seq_len(n()), rev(seq_len(n())))),
-    cupper = -log10(qbeta(0.975, seq_len(n()), rev(seq_len(n()))))
+    clower   = -log10(qbeta(0.975, seq_len(n()), rev(seq_len(n())))),
+    cupper   = -log10(qbeta(0.025, seq_len(n()), rev(seq_len(n()))))
   )
 
 p2 <- ggplot(df_qq, aes(x = expected, y = observed)) +
   geom_ribbon(
-    aes(ymin = clower, ymax = cupper),
-    fill = '#D0D0D0', alpha = 0.4
+    aes(ymin = clower, ymax = cupper, fill = '95% Confidence Band'),
+    alpha = 0.4
   ) +
   geom_point(color = '#4C72B0', alpha = 0.6, size = 1.2) +
   geom_abline(
     aes(color = 'Expected = Observed'),
     intercept = 0, slope = 1,
-    linetype = 'dashed', size = 0.8
+    linetype = 'dashed', linewidth = 0.8
+  ) +
+  annotate(
+    'text',
+    x = min(df_qq$expected),
+    y = max(df_qq$observed) * 0.95,
+    label = sprintf('lambda[GC] == %.3f', lambda_gc),
+    parse = TRUE,
+    hjust = 0,
+    size = 4.5
   ) +
   scale_color_manual(
     values = c('Expected = Observed' = 'red'),
     name = 'Legend'
   ) +
+  scale_fill_manual(
+    values = c('95% Confidence Band' = '#D0D0D0'),
+    name = NULL
+  ) +
   labs(
-    x = 'Expected -log10(P)',
-    y = 'Observed -log10(P)',
-    title = 'QQ Plot'
+    x = expression(Expected ~ -log[10](italic(P))),
+    y = expression(Observed ~ -log[10](italic(P))),
+    title = 'QQ Plot',
+    subtitle = bquote('Genomic Inflation Factor (' * lambda[GC] * ') = ' * .(round(lambda_gc, 3)))
   ) +
   theme_minimal(base_size = 13) +
   theme(
     legend.position = 'right',
     panel.grid.major = element_blank(),
     panel.grid.minor = element_blank(),
-    axis.line = element_line(color = 'black', size = 0.8),
+    axis.line = element_line(color = 'black', linewidth = 0.8),
     plot.margin = margin(12, 12, 12, 12)
   )
 
